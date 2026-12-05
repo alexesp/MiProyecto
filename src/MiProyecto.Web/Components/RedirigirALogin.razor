@@ -1,0 +1,10 @@
+@* Inyecta el servicio que permite cambiar de página desde el código *@
+@inject NavigationManager Navigation
+
+@* Mensaje breve por si la redirección tarda un instante *@
+<p>Redirigiendo al inicio de sesión...</p>
+
+@code {
+    // Se ejecuta al crear el componente: en cuanto aparece, navega a /login
+    protected override void OnInitialized() => Navigation.NavigateTo("login");
+}

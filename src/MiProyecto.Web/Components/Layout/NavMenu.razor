@@ -1,4 +1,4 @@
-﻿<div class="top-row ps-3 navbar navbar-dark">
+<div class="top-row ps-3 navbar navbar-dark">
     <div class="container-fluid">
         <a class="navbar-brand" href="">MiProyecto.Web</a>
     </div>
@@ -25,6 +25,24 @@
                 <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Weather
             </NavLink>
         </div>
+            @* Cambia los enlaces según haya o no sesión iniciada *@
+        <AuthorizeView>
+            @* Para usuarios conectados: enlace al perfil *@
+            <Authorized>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="perfil">Mi perfil</NavLink>
+                </div>
+            </Authorized>
+            @* Para visitantes: enlaces a login y registro *@
+            <NotAuthorized>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="login">Iniciar sesión</NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="registro">Crear cuenta</NavLink>
+                </div>
+            </NotAuthorized>
+        </AuthorizeView>
     </nav>
 </div>
 

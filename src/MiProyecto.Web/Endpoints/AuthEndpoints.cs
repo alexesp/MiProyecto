@@ -1,37 +1,41 @@
-﻿// Importa Claim y ClaimsPrincipal
-using System.Security.Claims;
-// Importa JwtRegisteredClaimNames
+﻿// Importa JwtRegisteredClaimNames para leer los claims "sub", "email" y "name" del token
 using System.IdentityModel.Tokens.Jwt;
-// Importa Resultado y TipoError
+// Importa ClaimsPrincipal y FindFirstValue para leer los datos del usuario autenticado
+using System.Security.Claims;
+// Importa Resultado y TipoError, usados para elegir el código HTTP de cada respuesta
 using MiProyecto.Application.Common;
-// Importa los DTOs
+// Importa los DTOs de entrada y salida (RegistroRequest, LoginRequest, CambiarPasswordRequest)
 using MiProyecto.Application.DTOs;
-// Importa los contratos
+// Importa el contrato del servicio de autenticación
 using MiProyecto.Application.Interfaces;
 
 // Espacio de nombres de los endpoints de la API
 namespace MiProyecto.Web.Endpoints;
 
-// Define las rutas de autenticación
+// Clase estática que define las rutas de autenticación
 public static class AuthEndpoints
 {
-    // Permite escribir app.MapAuthEndpoints() en Program.cs
+    // Método de extensión: permite escribir app.MapAuthEndpoints() en Program.cs
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
         // Agrupa todas las rutas bajo el prefijo /api/auth
         var grupo = app.MapGroup("/api/auth");
 
-        // POST /api/auth/registro: crea una cuenta (pública)
+        // POST /api/auth/registro: crea una cuenta (pública), con el límite "registro"
         grupo.MapPost("/registro", async (RegistroRequest request, IAuthService auth, CancellationToken ct) =>
-            // 201 Created si todo va bien
-            Convertir(await auth.RegistrarAsync(request, ct), r => Results.Created($"/api/auth/me", r)));
+                // Devuelve 201 Created si todo va bien, o el error que corresponda
+                Convertir(await auth.RegistrarAsync(request, ct), r => Results.Created("/api/auth/me", r)))
+            // Aplica la política "registro" definida en Program.cs
+            .RequireRateLimiting("registro");
 
-        // POST /api/auth/login: inicia sesión (pública)
+        // POST /api/auth/login: inicia sesión (pública), con el límite "login"
         grupo.MapPost("/login", async (LoginRequest request, IAuthService auth, CancellationToken ct) =>
-            // 200 OK con el token si todo va bien
-            Convertir(await auth.LoginAsync(request, ct), r => Results.Ok(r)));
+                // Devuelve 200 OK con el token si las credenciales son correctas
+                Convertir(await auth.LoginAsync(request, ct), r => Results.Ok(r)))
+            // Aplica la política "login" definida en Program.cs
+            .RequireRateLimiting("login");
 
-        // PUT /api/auth/password: cambia la contraseña (requiere token válido)
+        // PUT /api/auth/password: cambia la contraseña (requiere token válido), con el límite "password"
         grupo.MapPut("/password", async (CambiarPasswordRequest request, ClaimsPrincipal usuario,
                 IAuthService auth, CancellationToken ct) =>
         {
@@ -42,7 +46,11 @@ public static class AuthEndpoints
 
             // Ejecuta el cambio y devuelve 204 No Content si funciona
             return Convertir(await auth.CambiarPasswordAsync(id, request, ct), _ => Results.NoContent());
-        }).RequireAuthorization(); // Exige el header Authorization: Bearer <token>
+        })
+            // Exige el header Authorization: Bearer <token>
+            .RequireAuthorization()
+            // Aplica la política "password" definida en Program.cs
+            .RequireRateLimiting("password");
 
         // GET /api/auth/me: devuelve los datos del usuario del token (requiere token válido)
         grupo.MapGet("/me", (ClaimsPrincipal usuario) => Results.Ok(new
@@ -53,9 +61,11 @@ public static class AuthEndpoints
             Email = usuario.FindFirstValue(JwtRegisteredClaimNames.Email),
             // Nombre, leído del token
             Nombre = usuario.FindFirstValue(JwtRegisteredClaimNames.Name)
-        })).RequireAuthorization();
+        }))
+            // Exige el header Authorization: Bearer <token>
+            .RequireAuthorization();
 
-        // Devuelve el builder para encadenar llamadas
+        // Devuelve el builder para permitir encadenar llamadas
         return app;
     }
 

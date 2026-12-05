@@ -1,0 +1,70 @@
+@* Ruta de la página: https://localhost:XXXX/perfil *@
+@page "/perfil"
+@* Necesario para leer los claims del usuario *@
+@using System.Security.Claims
+@* Proveedor de sesión, para cerrar la sesión *@
+@inject SesionAuthStateProvider Sesion
+@* Servicio para cambiar de página *@
+@inject NavigationManager Navigation
+
+@* Título de la pestaña del navegador *@
+<PageTitle>Mi perfil</PageTitle>
+
+@* Muestra un contenido u otro según haya sesión o no *@
+<AuthorizeView>
+    @* Mientras Blazor lee la sesión guardada en el navegador *@
+    <Authorizing>
+        <p>Cargando sesión...</p>
+    </Authorizing>
+
+    @* Contenido para usuarios conectados; "context" contiene al usuario *@
+    <Authorized>
+        @* Saludo con el nombre del usuario, tomado del token *@
+        <h1 class="h3 mb-3">Hola, @context.User.Identity?.Name</h1>
+
+        @* Lista de datos del usuario *@
+        <dl class="row">
+            <dt class="col-sm-3">Nombre</dt>
+            <dd class="col-sm-9">@context.User.Identity?.Name</dd>
+
+            <dt class="col-sm-3">Email</dt>
+            <dd class="col-sm-9">@context.User.FindFirst("email")?.Value</dd>
+
+            <dt class="col-sm-3">Id de usuario</dt>
+            <dd class="col-sm-9">@context.User.FindFirst("sub")?.Value</dd>
+
+            <dt class="col-sm-3">Sesión válida hasta</dt>
+            <dd class="col-sm-9">@ObtenerExpiracion(context.User)</dd>
+        </dl>
+
+        @* Botón que cierra la sesión *@
+        <button class="btn btn-outline-danger" @onclick="CerrarSesion">Cerrar sesión</button>
+    </Authorized>
+
+    @* Si no hay sesión, envía al login (no se usa [Authorize] porque en el arranque devolvería un 401) *@
+    <NotAuthorized>
+        <RedirigirALogin />
+    </NotAuthorized>
+</AuthorizeView>
+
+@code {
+    // Cierra la sesión y lleva al login
+    private async Task CerrarSesion()
+    {
+        // Borra el token del navegador y avisa a los componentes
+        await Sesion.CerrarSesionAsync();
+        // Vuelve a la pantalla de login
+        Navigation.NavigateTo("/login");
+    }
+
+    // Convierte el claim "exp" (segundos Unix en UTC) en una fecha local legible
+    private static string ObtenerExpiracion(ClaimsPrincipal usuario)
+    {
+        // Lee el valor del claim "exp" como texto
+        var exp = usuario.FindFirst("exp")?.Value;
+        // Si no existe o no es un número, no se puede mostrar
+        if (!long.TryParse(exp, out var segundos)) return "desconocida";
+        // Convierte los segundos Unix a fecha, la pasa a la hora local y le da formato
+        return DateTimeOffset.FromUnixTimeSeconds(segundos).ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss");
+    }
+}
