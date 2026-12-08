@@ -1,7 +1,254 @@
-﻿@page "/"
+@* Ruta de la página: la raíz del sitio, http://localhost:5203/ *@
+@page "/"
+@* Necesario para CultureInfo (formato de números y nombres de mes) *@
+@using System.Globalization
+@* Servicio de resúmenes (calcula los totales del mes) *@
+@inject IResumenService Servicio
+@* Proveedor que sabe quién es el usuario conectado *@
+@inject AuthenticationStateProvider AuthProvider
+@* Registro de errores inesperados en la consola del servidor *@
+@inject ILogger<Home> Logger
 
-<PageTitle>Home</PageTitle>
+@* Título de la pestaña del navegador *@
+<PageTitle>Resumen</PageTitle>
 
-<h1>Hello, world!</h1>
+@* Mientras se lee la sesión y se cargan los datos *@
+@if (cargando)
+{
+    <p>Cargando...</p>
+}
+@* Visitante sin sesión: bienvenida con enlaces para entrar o registrarse *@
+else if (usuarioId is null)
+{
+    <div class="py-4">
+        <h1 class="display-6 mb-3">Control de gastos</h1>
+        <p class="lead">Registra tus gastos, organízalos por categorías y comprueba cuánto gastas cada mes.</p>
+        <a class="btn btn-primary me-2" href="login">Iniciar sesión</a>
+        <a class="btn btn-outline-primary" href="registro">Crear cuenta</a>
+    </div>
+}
+@* Usuario conectado: resumen del mes *@
+else
+{
+    @* Cabecera: título del mes y botones para cambiar de mes *@
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <h1 class="h3 mb-0 me-auto">Resumen de @EtiquetaMes</h1>
+        <button class="btn btn-outline-secondary btn-sm" disabled="@(!PuedeRetroceder)" @onclick="() => CambiarMes(-1)">‹ Anterior</button>
+        <button class="btn btn-outline-secondary btn-sm" disabled="@(mesMostrado == mesActual)" @onclick="IrAEsteMes">Este mes</button>
+        <button class="btn btn-outline-secondary btn-sm" disabled="@(!PuedeAvanzar)" @onclick="() => CambiarMes(1)">Siguiente ›</button>
+    </div>
 
-Welcome to your new app.
+    @* Muestra el mensaje de error solo cuando existe *@
+    @if (!string.IsNullOrEmpty(error))
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+
+    @* Los datos pueden ser null si la carga falló *@
+    @if (datos is not null)
+    {
+        @* Obtiene el texto y el color de la comparación con el mes anterior *@
+        var comparacion = Comparacion();
+
+        @* Tres tarjetas con las cifras principales *@
+        <div class="row g-3 mb-4">
+            <div class="col-md-4">
+                <div class="card h-100">
+                    <div class="card-body">
+                        <div class="text-muted small">Total del mes</div>
+                        <div class="fs-3 fw-semibold">@Dinero(datos.Total)</div>
+                        @* Comparación con el mes anterior: rojo si gastas más, verde si gastas menos *@
+                        <div class="small @comparacion.Clase">@comparacion.Texto</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card h-100">
+                    <div class="card-body">
+                        <div class="text-muted small">Gastos registrados</div>
+                        <div class="fs-3 fw-semibold">@datos.Cantidad</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card h-100">
+                    <div class="card-body">
+                        <div class="text-muted small">Mes anterior</div>
+                        <div class="fs-3 fw-semibold">@Dinero(datos.TotalMesAnterior)</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        @* Si no hay gastos en el mes, lo indica y ofrece ir a registrarlos *@
+        @if (datos.Cantidad == 0)
+        {
+            <p class="text-muted">No hay gastos en este mes. Puedes <a href="gastos">registrar el primero</a>.</p>
+        }
+        else
+        {
+            @* Reparto del gasto por categoría *@
+            <h2 class="h5">Gasto por categoría</h2>
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr>
+                        <th>Categoría</th>
+                        <th class="text-end">Gastos</th>
+                        <th class="text-end">Total</th>
+                        <th style="width: 35%;">Reparto</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @* Una fila por categoría, de mayor a menor gasto *@
+                    @foreach (var t in datos.PorCategoria)
+                    {
+                        <tr>
+                            <td>@t.Icono @t.Nombre</td>
+                            <td class="text-end">@t.Cantidad</td>
+                            <td class="text-end">@Dinero(t.Total)</td>
+                            <td>
+                                @* Barra cuyo ancho es el porcentaje que supone la categoría sobre el total *@
+                                <div class="progress" style="height: 8px;">
+                                    <div class="progress-bar" style="width: @(Ancho(t))%"></div>
+                                </div>
+                                <span class="small text-muted">@Porcentaje(t).ToString("N1", Cultura) %</span>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        @* Accesos rápidos a las otras pantallas *@
+        <div class="mt-3">
+            <a class="btn btn-primary me-2" href="gastos">Ver y añadir gastos</a>
+            <a class="btn btn-outline-secondary" href="categorias">Gestionar categorías</a>
+        </div>
+    }
+}
+
+@code {
+    // Cultura española: nombres de mes en español y números con coma decimal y punto de millares
+    private static readonly CultureInfo Cultura = new("es-ES");
+
+    // Id del usuario conectado (null si no hay sesión)
+    private Guid? usuarioId;
+    // Indica si todavía se está leyendo la sesión
+    private bool cargando = true;
+    // Mensaje de error a mostrar (null si no hay error)
+    private string? error;
+    // Resumen del mes mostrado (null mientras no se cargue)
+    private ResumenMesResponse? datos;
+    // Primer día del mes actual (sirve de referencia para los botones)
+    private DateOnly mesActual;
+    // Primer día del mes que se está mostrando
+    private DateOnly mesMostrado;
+
+    // Se puede retroceder hasta enero de 2000, que es el límite del servicio
+    private bool PuedeRetroceder => mesMostrado > new DateOnly(2000, 1, 1);
+    // Se puede avanzar hasta un año desde el mes actual (los gastos admiten fechas hasta un año en el futuro)
+    private bool PuedeAvanzar => mesMostrado < mesActual.AddYears(1);
+
+    // Nombre del mes y año, por ejemplo "Diciembre 2026"
+    private string EtiquetaMes
+    {
+        get
+        {
+            // Da formato a la fecha con el mes completo en español
+            var texto = mesMostrado.ToString("MMMM yyyy", Cultura);
+            // Pone la primera letra en mayúscula
+            return texto.Length == 0 ? texto : char.ToUpper(texto[0], Cultura) + texto[1..];
+        }
+    }
+
+    // Se ejecuta al abrir la página
+    protected override async Task OnInitializedAsync()
+    {
+        // Pregunta quién es el usuario actual
+        var estado = await AuthProvider.GetAuthenticationStateAsync();
+        // Lee el claim "sub" del token, que contiene el id del usuario
+        if (Guid.TryParse(estado.User.FindFirst("sub")?.Value, out var id))
+        {
+            // Guarda el id del usuario
+            usuarioId = id;
+            // Calcula el primer día del mes actual con la fecha local del servidor
+            var hoy = DateOnly.FromDateTime(DateTime.Today);
+            mesActual = new DateOnly(hoy.Year, hoy.Month, 1);
+            // Empieza mostrando el mes actual
+            mesMostrado = mesActual;
+            // Carga el resumen
+            await Cargar();
+        }
+        // Termina la carga inicial
+        cargando = false;
+    }
+
+    // Pide al servicio el resumen del mes mostrado
+    private async Task Cargar()
+    {
+        // Borra el error anterior
+        error = null;
+        try
+        {
+            // Llama al servicio con el id del usuario conectado, el año y el mes
+            var resultado = await Servicio.ObtenerMesAsync(usuarioId!.Value, mesMostrado.Year, mesMostrado.Month);
+            // Si salió bien, guarda los datos; si no, muestra el error
+            if (resultado.Exito) datos = resultado.Valor;
+            else error = resultado.Error;
+        }
+        catch (Exception ex)
+        {
+            // Registra el detalle técnico solo en el servidor (por ejemplo, PostgreSQL apagado)
+            Logger.LogError(ex, "Error al cargar el resumen mensual");
+            // Al usuario le muestra un mensaje genérico
+            error = "No se pudo cargar el resumen. Inténtalo de nuevo más tarde.";
+        }
+    }
+
+    // Avanza o retrocede el número de meses indicado (1 o -1) y recarga
+    private async Task CambiarMes(int meses)
+    {
+        mesMostrado = mesMostrado.AddMonths(meses);
+        await Cargar();
+    }
+
+    // Vuelve al mes actual y recarga
+    private async Task IrAEsteMes()
+    {
+        mesMostrado = mesActual;
+        await Cargar();
+    }
+
+    // Da formato de dinero con dos decimales y separadores españoles (por ejemplo, 1.234,50)
+    private static string Dinero(decimal valor) => valor.ToString("N2", Cultura);
+
+    // Porcentaje que supone una categoría sobre el total del mes (0 si el total es 0)
+    private double Porcentaje(TotalCategoria t) =>
+        datos is null || datos.Total == 0 ? 0 : (double)(t.Total / datos.Total * 100);
+
+    // Ancho de la barra en formato CSS: siempre con punto decimal, sin depender del idioma
+    // (con coma, el navegador ignoraría el estilo)
+    private string Ancho(TotalCategoria t) => Porcentaje(t).ToString("0.##", CultureInfo.InvariantCulture);
+
+    // Compara el total del mes con el del mes anterior y devuelve el texto y la clase de color
+    private (string Texto, string Clase) Comparacion()
+    {
+        // Sin datos o sin gastos el mes anterior no se puede comparar (evita dividir entre 0)
+        if (datos is null || datos.TotalMesAnterior == 0)
+            return ("Sin gastos el mes anterior", "text-muted");
+
+        // Diferencia entre este mes y el anterior (positiva si gastas más)
+        var diferencia = datos.Total - datos.TotalMesAnterior;
+        // Diferencia en porcentaje respecto al mes anterior
+        var porcentaje = Math.Abs(diferencia) / datos.TotalMesAnterior * 100;
+
+        // Gastas más que el mes anterior: flecha hacia arriba y color rojo
+        if (diferencia > 0)
+            return ($"↑ {Dinero(diferencia)} ({porcentaje.ToString("N1", Cultura)} %) más que el mes anterior", "text-danger");
+        // Gastas menos que el mes anterior: flecha hacia abajo y color verde
+        if (diferencia < 0)
+            return ($"↓ {Dinero(Math.Abs(diferencia))} ({porcentaje.ToString("N1", Cultura)} %) menos que el mes anterior", "text-success");
+        // Mismo gasto que el mes anterior
+        return ("Igual que el mes anterior", "text-muted");
+    }
+}

@@ -43,6 +43,8 @@ public static class DependencyInjection
         services.AddScoped<ICategoriaRepository, CategoriaRepository>();
         // Repositorio de gastos: una instancia por petición HTTP
         services.AddScoped<IGastoRepository, GastoRepository>();
+        // Repositorio de resúmenes: una instancia por petición HTTP
+        services.AddScoped<IResumenRepository, ResumenRepository>();
 
         // Devuelve services para encadenar llamadas
         return services;

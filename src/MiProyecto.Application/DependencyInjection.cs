@@ -20,6 +20,8 @@ public static class DependencyInjection
         services.AddScoped<ICategoriaService, CategoriaService>();
         // Registra el servicio de gastos: una instancia por petición HTTP
         services.AddScoped<IGastoService, GastoService>();
+        // Registra el servicio de resumen: una instancia por petición HTTP
+        services.AddScoped<IResumenService, ResumenService>();
         // Devuelve services para encadenar llamadas
         return services;
     }
