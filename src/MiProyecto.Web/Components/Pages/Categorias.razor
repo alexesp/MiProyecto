@@ -1,0 +1,233 @@
+@* Ruta de la página: http://localhost:5203/categorias *@
+@page "/categorias"
+@* Servicio de categorías (la misma lógica que usa la API) *@
+@inject ICategoriaService Servicio
+@* Proveedor que sabe quién es el usuario conectado *@
+@inject AuthenticationStateProvider AuthProvider
+@* Registro de errores inesperados en la consola del servidor *@
+@inject ILogger<Categorias> Logger
+
+@* Título de la pestaña del navegador *@
+<PageTitle>Categorías</PageTitle>
+
+@* Mientras se lee la sesión y se cargan los datos *@
+@if (cargando)
+{
+    <p>Cargando...</p>
+}
+@* Si no hay sesión iniciada, envía al login *@
+else if (usuarioId is null)
+{
+    <RedirigirALogin />
+}
+else
+{
+    @* Título de la página *@
+    <h1 class="h3 mb-3">Categorías</h1>
+
+    @* Muestra el mensaje de error solo cuando existe *@
+    @if (!string.IsNullOrEmpty(error))
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+
+    @* Formulario para crear una categoría; solo se envía si pasa las validaciones *@
+    <EditForm Model="modelo" OnValidSubmit="Crear" class="row g-2 align-items-start mb-4">
+        @* Activa las validaciones de los atributos del modelo *@
+        <DataAnnotationsValidator />
+
+        @* Campo del nombre *@
+        <div class="col-md-5">
+            <InputText class="form-control" placeholder="Nombre (por ejemplo: Comida)" @bind-Value="modelo.Nombre" />
+            <ValidationMessage For="() => modelo.Nombre" />
+        </div>
+
+        @* Campo del icono (opcional): un emoji o un nombre de icono *@
+        <div class="col-md-4">
+            <InputText class="form-control" placeholder="Icono (opcional, por ejemplo: utensils)" @bind-Value="modelo.Icono" />
+            <ValidationMessage For="() => modelo.Icono" />
+        </div>
+
+        @* Botón de envío; se desactiva mientras se procesa *@
+        <div class="col-md-3">
+            <button type="submit" class="btn btn-primary w-100" disabled="@enviando">
+                @(enviando ? "Guardando..." : "Añadir categoría")
+            </button>
+        </div>
+    </EditForm>
+
+    @* Si el usuario todavía no tiene categorías, muestra un aviso *@
+    @if (lista.Count == 0)
+    {
+        <p class="text-muted">Todavía no tienes categorías. Crea la primera con el formulario de arriba.</p>
+    }
+    else
+    {
+        @* Tabla con las categorías del usuario *@
+        <table class="table table-sm align-middle">
+            <thead>
+                <tr>
+                    <th>Icono</th>
+                    <th>Nombre</th>
+                    <th class="text-end">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                @* Una fila por categoría *@
+                @foreach (var c in lista)
+                {
+                    <tr>
+                        <td>@c.Icono</td>
+                        <td>@c.Nombre</td>
+                        <td class="text-end">
+                            @* Primer clic: pide confirmación; segundo clic: elimina *@
+                            @if (confirmarId == c.Id)
+                            {
+                                <span class="me-2">¿Eliminar?</span>
+                                <button class="btn btn-sm btn-danger me-1" @onclick="() => Eliminar(c.Id)">Sí</button>
+                                <button class="btn btn-sm btn-outline-secondary" @onclick="() => confirmarId = null">No</button>
+                            }
+                            else
+                            {
+                                <button class="btn btn-sm btn-outline-danger" @onclick="() => confirmarId = c.Id">Eliminar</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @* Nota: los gastos de una categoría eliminada se conservan sin categoría *@
+        <p class="text-muted small">Si eliminas una categoría, sus gastos se conservan y quedan "sin categoría".</p>
+    }
+}
+
+@code {
+    // Id del usuario conectado (null si no hay sesión)
+    private Guid? usuarioId;
+    // Indica si todavía se está leyendo la sesión
+    private bool cargando = true;
+    // Indica si hay una petición en curso
+    private bool enviando;
+    // Mensaje de error a mostrar (null si no hay error)
+    private string? error;
+    // Categorías del usuario
+    private List<CategoriaResponse> lista = new();
+    // Datos que se rellenan en el formulario
+    private readonly CategoriaModelo modelo = new();
+    // Id de la categoría que espera confirmación para eliminarse
+    private Guid? confirmarId;
+
+    // Se ejecuta al abrir la página
+    protected override async Task OnInitializedAsync()
+    {
+        // Pregunta quién es el usuario actual
+        var estado = await AuthProvider.GetAuthenticationStateAsync();
+        // Lee el claim "sub" del token, que contiene el id del usuario
+        if (Guid.TryParse(estado.User.FindFirst("sub")?.Value, out var id))
+        {
+            // Guarda el id y carga sus categorías
+            usuarioId = id;
+            await Cargar();
+        }
+        // Termina la carga inicial
+        cargando = false;
+    }
+
+    // Pide al servicio las categorías del usuario
+    private async Task Cargar()
+    {
+        try
+        {
+            // Llama al servicio con el id del usuario conectado
+            var resultado = await Servicio.ObtenerDelUsuarioAsync(usuarioId!.Value);
+            // Si salió bien, guarda la lista; si no, muestra el error
+            if (resultado.Exito) lista = resultado.Valor!.ToList();
+            else error = resultado.Error;
+        }
+        catch (Exception ex)
+        {
+            // Registra el detalle técnico solo en el servidor
+            Logger.LogError(ex, "Error al cargar las categorías");
+            // Al usuario le muestra un mensaje genérico
+            error = "No se pudieron cargar las categorías. Inténtalo de nuevo más tarde.";
+        }
+    }
+
+    // Se ejecuta cuando el formulario es válido y el usuario lo envía
+    private async Task Crear()
+    {
+        // Evita procesar dos envíos a la vez
+        if (enviando) return;
+        // Marca el inicio del proceso y borra el error anterior
+        enviando = true;
+        error = null;
+
+        try
+        {
+            // Crea la categoría; el icono vacío se convierte en el icono por defecto dentro del servicio
+            var resultado = await Servicio.CrearAsync(usuarioId!.Value, new CrearCategoriaRequest(modelo.Nombre, modelo.Icono));
+
+            if (resultado.Exito)
+            {
+                // Vacía el formulario y recarga la lista
+                modelo.Nombre = string.Empty;
+                modelo.Icono = string.Empty;
+                await Cargar();
+            }
+            else
+            {
+                // Muestra el mensaje del servicio (por ejemplo, "Ya tienes una categoría con ese nombre.")
+                error = resultado.Error;
+            }
+        }
+        catch (Exception ex)
+        {
+            // Registra el detalle técnico solo en el servidor
+            Logger.LogError(ex, "Error al crear una categoría");
+            // Al usuario le muestra un mensaje genérico
+            error = "No se pudo crear la categoría. Inténtalo de nuevo más tarde.";
+        }
+        finally
+        {
+            // Pase lo que pase, vuelve a habilitar el botón
+            enviando = false;
+        }
+    }
+
+    // Elimina una categoría tras la confirmación
+    private async Task Eliminar(Guid id)
+    {
+        // Borra el error anterior
+        error = null;
+        try
+        {
+            // El servicio filtra por id y por usuario: no se puede borrar la categoría de otra persona
+            var resultado = await Servicio.EliminarAsync(usuarioId!.Value, id);
+            // Si falló, muestra el motivo
+            if (!resultado.Exito) error = resultado.Error;
+            // Cierra la confirmación y recarga la lista
+            confirmarId = null;
+            await Cargar();
+        }
+        catch (Exception ex)
+        {
+            // Registra el detalle técnico solo en el servidor
+            Logger.LogError(ex, "Error al eliminar una categoría");
+            // Al usuario le muestra un mensaje genérico
+            error = "No se pudo eliminar la categoría. Inténtalo de nuevo más tarde.";
+        }
+    }
+
+    // Modelo del formulario con sus reglas de validación
+    private sealed class CategoriaModelo
+    {
+        // Nombre obligatorio, máximo 50 caracteres (igual que la base de datos)
+        [Required(ErrorMessage = "El nombre es obligatorio.")]
+        [StringLength(50, ErrorMessage = "El nombre admite hasta 50 caracteres.")]
+        public string Nombre { get; set; } = string.Empty;
+
+        // Icono opcional, máximo 50 caracteres
+        [StringLength(50, ErrorMessage = "El icono admite hasta 50 caracteres.")]
+        public string Icono { get; set; } = string.Empty;
+    }
+}

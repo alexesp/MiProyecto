@@ -1,6 +1,6 @@
 // Importa EF Core, necesario para DbContext y DbSet
 using Microsoft.EntityFrameworkCore;
-// Importa las entidades de la capa Domain (Producto, Usuario)
+// Importa las entidades de la capa Domain
 using MiProyecto.Domain.Entities;
 
 // Espacio de nombres de la capa Infrastructure
@@ -15,6 +15,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
     // Tabla "usuarios"
     public DbSet<Usuario> Usuarios => Set<Usuario>();
+
+    // Tabla "categorias"
+    public DbSet<Categoria> Categorias => Set<Categoria>();
+
+    // Tabla "gastos"
+    public DbSet<Gasto> Gastos => Set<Gasto>();
 
     // Se ejecuta al construir el modelo; aquí se aplican las configuraciones de tablas
     protected override void OnModelCreating(ModelBuilder modelBuilder)

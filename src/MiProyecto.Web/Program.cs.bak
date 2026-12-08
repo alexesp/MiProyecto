@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Components.Authorization;
+using MiProyecto.Web.Auth;
 // Importa CultureInfo para convertir números a texto sin depender del idioma del sistema (NUEVO)
 using System.Globalization;
 // Importa Encoding para convertir la clave secreta de texto a bytes
@@ -65,6 +67,13 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 // Activa el sistema de autorización (necesario para RequireAuthorization)
 builder.Services.AddAuthorization();
+
+// Hace que el estado de autenticación llegue a todos los componentes (necesario para AuthorizeView)
+builder.Services.AddCascadingAuthenticationState();
+// Registra el proveedor de sesión: una instancia por circuito de Blazor (por usuario conectado)
+builder.Services.AddScoped<SesionAuthStateProvider>();
+// Cuando Blazor pida un AuthenticationStateProvider, entrega esa misma instancia
+builder.Services.AddScoped<AuthenticationStateProvider>(sp => sp.GetRequiredService<SesionAuthStateProvider>());
 
 // ===== NUEVO: LÍMITE DE INTENTOS =====
 builder.Services.AddRateLimiter(opciones =>
@@ -160,6 +169,9 @@ app.MapStaticAssets();
 
 // Registra las rutas de la API: /api/auth/registro, /login, /password, /me
 app.MapAuthEndpoints();
+
+// Registra las rutas de categorías: GET, POST y DELETE en /api/categorias
+app.MapCategoriaEndpoints();
 
 // Registra los componentes de Blazor con renderizado interactivo en servidor
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();

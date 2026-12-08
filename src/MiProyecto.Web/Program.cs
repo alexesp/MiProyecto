@@ -170,6 +170,12 @@ app.MapStaticAssets();
 // Registra las rutas de la API: /api/auth/registro, /login, /password, /me
 app.MapAuthEndpoints();
 
+// Registra las rutas de categorías: GET, POST y DELETE en /api/categorias
+app.MapCategoriaEndpoints();
+
+// Registra las rutas de gastos: GET, POST y DELETE en /api/gastos
+app.MapGastoEndpoints();
+
 // Registra los componentes de Blazor con renderizado interactivo en servidor
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 

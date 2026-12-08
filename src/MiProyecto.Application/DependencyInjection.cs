@@ -1,4 +1,4 @@
-﻿// Importa el contenedor de inyección de dependencias
+// Importa el contenedor de inyección de dependencias
 using Microsoft.Extensions.DependencyInjection;
 // Importa los contratos
 using MiProyecto.Application.Interfaces;
@@ -16,6 +16,10 @@ public static class DependencyInjection
     {
         // Registra el servicio de autenticación: una instancia por petición HTTP
         services.AddScoped<IAuthService, AuthService>();
+        // Registra el servicio de categorías: una instancia por petición HTTP
+        services.AddScoped<ICategoriaService, CategoriaService>();
+        // Registra el servicio de gastos: una instancia por petición HTTP
+        services.AddScoped<IGastoService, GastoService>();
         // Devuelve services para encadenar llamadas
         return services;
     }

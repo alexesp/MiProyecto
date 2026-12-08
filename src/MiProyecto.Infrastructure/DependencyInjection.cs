@@ -1,4 +1,4 @@
-﻿// Importa EF Core
+// Importa EF Core
 using Microsoft.EntityFrameworkCore;
 // Importa la configuración
 using Microsoft.Extensions.Configuration;
@@ -37,8 +37,12 @@ public static class DependencyInjection
         services.AddSingleton<IPasswordHasher, BCryptPasswordHasher>();
         // Generador de tokens sin estado: una sola instancia
         services.AddSingleton<IJwtTokenGenerator, JwtTokenGenerator>();
-        // Repositorio: una instancia por petición HTTP
+        // Repositorio de usuarios: una instancia por petición HTTP
         services.AddScoped<IUsuarioRepository, UsuarioRepository>();
+        // Repositorio de categorías: una instancia por petición HTTP
+        services.AddScoped<ICategoriaRepository, CategoriaRepository>();
+        // Repositorio de gastos: una instancia por petición HTTP
+        services.AddScoped<IGastoRepository, GastoRepository>();
 
         // Devuelve services para encadenar llamadas
         return services;

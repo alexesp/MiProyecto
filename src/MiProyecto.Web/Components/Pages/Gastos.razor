@@ -1,0 +1,396 @@
+@* Ruta de la página: http://localhost:5203/gastos *@
+@page "/gastos"
+@* Servicio de gastos (la misma lógica que usa la API) *@
+@inject IGastoService ServicioGastos
+@* Servicio de categorías, para rellenar la lista desplegable *@
+@inject ICategoriaService ServicioCategorias
+@* Proveedor que sabe quién es el usuario conectado *@
+@inject AuthenticationStateProvider AuthProvider
+@* Registro de errores inesperados en la consola del servidor *@
+@inject ILogger<Gastos> Logger
+
+@* Título de la pestaña del navegador *@
+<PageTitle>Gastos</PageTitle>
+
+@* Mientras se lee la sesión y se cargan los datos *@
+@if (cargando)
+{
+    <p>Cargando...</p>
+}
+@* Si no hay sesión iniciada, envía al login *@
+else if (usuarioId is null)
+{
+    <RedirigirALogin />
+}
+else
+{
+    @* Título de la página *@
+    <h1 class="h3 mb-3">Gastos</h1>
+
+    @* Error del formulario de alta (importe inválido, categoría inexistente...) *@
+    @if (!string.IsNullOrEmpty(errorFormulario))
+    {
+        <div class="alert alert-danger" role="alert">@errorFormulario</div>
+    }
+
+    @* Formulario para registrar un gasto nuevo *@
+    <EditForm Model="modelo" OnValidSubmit="Crear" class="row g-2 align-items-start mb-4">
+        @* Activa las validaciones de los atributos del modelo *@
+        <DataAnnotationsValidator />
+
+        @* Importe *@
+        <div class="col-md-2">
+            <InputNumber class="form-control" placeholder="Importe" @bind-Value="modelo.Importe" />
+            <ValidationMessage For="() => modelo.Importe" />
+        </div>
+
+        @* Fecha del gasto *@
+        <div class="col-md-2">
+            <InputDate class="form-control" @bind-Value="modelo.Fecha" />
+            <ValidationMessage For="() => modelo.Fecha" />
+        </div>
+
+        @* Descripción (opcional) *@
+        <div class="col-md-3">
+            <InputText class="form-control" placeholder="Descripción (opcional)" @bind-Value="modelo.Descripcion" />
+            <ValidationMessage For="() => modelo.Descripcion" />
+        </div>
+
+        @* Categoría (opcional): la primera opción significa "sin categoría" *@
+        <div class="col-md-3">
+            <InputSelect class="form-select" @bind-Value="modelo.CategoriaId">
+                <option value="">Sin categoría</option>
+                @foreach (var c in categorias)
+                {
+                    <option value="@c.Id">@c.Icono @c.Nombre</option>
+                }
+            </InputSelect>
+        </div>
+
+        @* Botón de envío; se desactiva mientras se procesa *@
+        <div class="col-md-2">
+            <button type="submit" class="btn btn-primary w-100" disabled="@enviando">
+                @(enviando ? "Guardando..." : "Añadir gasto")
+            </button>
+        </div>
+    </EditForm>
+
+    @* Si el usuario no tiene categorías, avisa de que puede crearlas *@
+    @if (categorias.Count == 0)
+    {
+        <p class="text-muted small">Aún no tienes categorías. Puedes <a href="categorias">crearlas aquí</a>.</p>
+    }
+
+    @* Formulario de filtros del listado *@
+    <EditForm Model="filtro" OnSubmit="Buscar" class="row g-2 align-items-end mb-3">
+        <div class="col-md-3">
+            <label class="form-label small mb-0">Desde</label>
+            <InputDate class="form-control" @bind-Value="filtro.Desde" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small mb-0">Hasta</label>
+            <InputDate class="form-control" @bind-Value="filtro.Hasta" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small mb-0">Categoría</label>
+            <InputSelect class="form-select" @bind-Value="filtro.CategoriaId">
+                <option value="">Todas</option>
+                @foreach (var c in categorias)
+                {
+                    <option value="@c.Id">@c.Icono @c.Nombre</option>
+                }
+            </InputSelect>
+        </div>
+        <div class="col-md-3 d-flex gap-2">
+            <button type="submit" class="btn btn-outline-primary flex-fill">Filtrar</button>
+            <button type="button" class="btn btn-outline-secondary flex-fill" @onclick="LimpiarFiltros">Limpiar</button>
+        </div>
+    </EditForm>
+
+    @* Error del listado (por ejemplo, rango de fechas al revés) *@
+    @if (!string.IsNullOrEmpty(errorLista))
+    {
+        <div class="alert alert-danger" role="alert">@errorLista</div>
+    }
+
+    @* Resultados del listado *@
+    @if (datos is not null)
+    {
+        @if (datos.Total == 0)
+        {
+            <p class="text-muted">No hay gastos que coincidan con el filtro.</p>
+        }
+        else
+        {
+            @* Resumen: cuántos gastos cumplen el filtro y cuánto suman *@
+            <p class="mb-2">
+                <strong>@datos.Total</strong> gasto(s) · Total: <strong>@datos.SumaImporte.ToString("N2")</strong>
+            </p>
+
+            @* Tabla con los gastos de la página actual *@
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr>
+                        <th>Fecha</th>
+                        <th>Descripción</th>
+                        <th>Categoría</th>
+                        <th class="text-end">Importe</th>
+                        <th class="text-end">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var g in datos.Items)
+                    {
+                        <tr>
+                            <td>@g.Fecha.ToString("dd/MM/yyyy")</td>
+                            <td>@g.Descripcion</td>
+                            <td>@NombreCategoria(g.CategoriaId)</td>
+                            <td class="text-end">@g.Importe.ToString("N2")</td>
+                            <td class="text-end">
+                                @* Primer clic: pide confirmación; segundo clic: elimina *@
+                                @if (confirmarId == g.Id)
+                                {
+                                    <span class="me-2">¿Eliminar?</span>
+                                    <button class="btn btn-sm btn-danger me-1" @onclick="() => Eliminar(g.Id)">Sí</button>
+                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => confirmarId = null">No</button>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => confirmarId = g.Id">Eliminar</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+
+            @* Navegación entre páginas (solo si hay más de una) *@
+            @if (TotalPaginas > 1)
+            {
+                <div class="d-flex align-items-center gap-2">
+                    <button class="btn btn-sm btn-outline-secondary" disabled="@(pagina <= 1)" @onclick="() => CambiarPagina(pagina - 1)">Anterior</button>
+                    <span>Página @pagina de @TotalPaginas</span>
+                    <button class="btn btn-sm btn-outline-secondary" disabled="@(pagina >= TotalPaginas)" @onclick="() => CambiarPagina(pagina + 1)">Siguiente</button>
+                </div>
+            }
+        }
+    }
+}
+
+@code {
+    // Gastos por página
+    private const int Tamano = 10;
+
+    // Id del usuario conectado (null si no hay sesión)
+    private Guid? usuarioId;
+    // Indica si todavía se está leyendo la sesión
+    private bool cargando = true;
+    // Indica si hay una petición de alta en curso
+    private bool enviando;
+    // Mensajes de error del formulario y del listado
+    private string? errorFormulario;
+    private string? errorLista;
+    // Página actual del listado
+    private int pagina = 1;
+    // Id del gasto que espera confirmación para eliminarse
+    private Guid? confirmarId;
+    // Categorías del usuario (para los desplegables y para mostrar nombres)
+    private List<CategoriaResponse> categorias = new();
+    // Página de gastos devuelta por el servicio
+    private ListaGastosResponse? datos;
+    // Datos del formulario de alta y de los filtros
+    private readonly GastoModelo modelo = new();
+    private readonly FiltroModelo filtro = new();
+
+    // Número total de páginas según el total de gastos del filtro
+    private int TotalPaginas => datos is null ? 1 : Math.Max(1, (int)Math.Ceiling(datos.Total / (double)Tamano));
+
+    // Se ejecuta al abrir la página
+    protected override async Task OnInitializedAsync()
+    {
+        // Pregunta quién es el usuario actual
+        var estado = await AuthProvider.GetAuthenticationStateAsync();
+        // Lee el claim "sub" del token, que contiene el id del usuario
+        if (Guid.TryParse(estado.User.FindFirst("sub")?.Value, out var id))
+        {
+            // Guarda el id del usuario
+            usuarioId = id;
+            try
+            {
+                // Carga las categorías para los desplegables
+                var cats = await ServicioCategorias.ObtenerDelUsuarioAsync(id);
+                if (cats.Exito) categorias = cats.Valor!.ToList();
+            }
+            catch (Exception ex)
+            {
+                // Registra el detalle técnico solo en el servidor
+                Logger.LogError(ex, "Error al cargar las categorías");
+            }
+            // Carga la primera página de gastos
+            await Cargar();
+        }
+        // Termina la carga inicial
+        cargando = false;
+    }
+
+    // Pide al servicio la página actual con los filtros aplicados
+    private async Task Cargar()
+    {
+        // Borra el error anterior
+        errorLista = null;
+        try
+        {
+            // Agrupa los filtros en un solo objeto
+            var f = new FiltroGastos(filtro.Desde, filtro.Hasta, filtro.CategoriaId);
+            // Llama al servicio con el id del usuario conectado
+            var resultado = await ServicioGastos.ObtenerDelUsuarioAsync(usuarioId!.Value, f, pagina, Tamano);
+            if (resultado.Exito) datos = resultado.Valor;
+            else errorLista = resultado.Error;
+        }
+        catch (Exception ex)
+        {
+            // Registra el detalle técnico solo en el servidor
+            Logger.LogError(ex, "Error al cargar los gastos");
+            // Al usuario le muestra un mensaje genérico
+            errorLista = "No se pudieron cargar los gastos. Inténtalo de nuevo más tarde.";
+        }
+    }
+
+    // Aplica los filtros volviendo a la primera página
+    private async Task Buscar()
+    {
+        pagina = 1;
+        await Cargar();
+    }
+
+    // Quita todos los filtros y recarga
+    private async Task LimpiarFiltros()
+    {
+        filtro.Desde = null;
+        filtro.Hasta = null;
+        filtro.CategoriaId = null;
+        pagina = 1;
+        await Cargar();
+    }
+
+    // Cambia a otra página del listado
+    private async Task CambiarPagina(int nueva)
+    {
+        pagina = nueva;
+        await Cargar();
+    }
+
+    // Se ejecuta cuando el formulario de alta es válido y el usuario lo envía
+    private async Task Crear()
+    {
+        // Evita procesar dos envíos a la vez
+        if (enviando) return;
+        // Marca el inicio del proceso y borra el error anterior
+        enviando = true;
+        errorFormulario = null;
+
+        try
+        {
+            // Crea el gasto; el servicio redondea el importe y valida fecha y categoría
+            var resultado = await ServicioGastos.CrearAsync(usuarioId!.Value,
+                new CrearGastoRequest(modelo.Importe, modelo.Fecha, modelo.Descripcion, modelo.CategoriaId));
+
+            if (resultado.Exito)
+            {
+                // Vacía los campos que cambian en cada gasto y conserva la fecha elegida
+                modelo.Importe = 0;
+                modelo.Descripcion = null;
+                // Vuelve a la primera página para ver el gasto nuevo
+                pagina = 1;
+                await Cargar();
+            }
+            else
+            {
+                // Muestra el mensaje del servicio (por ejemplo, "La categoría no existe.")
+                errorFormulario = resultado.Error;
+            }
+        }
+        catch (Exception ex)
+        {
+            // Registra el detalle técnico solo en el servidor
+            Logger.LogError(ex, "Error al crear un gasto");
+            // Al usuario le muestra un mensaje genérico
+            errorFormulario = "No se pudo guardar el gasto. Inténtalo de nuevo más tarde.";
+        }
+        finally
+        {
+            // Pase lo que pase, vuelve a habilitar el botón
+            enviando = false;
+        }
+    }
+
+    // Elimina un gasto tras la confirmación
+    private async Task Eliminar(Guid id)
+    {
+        // Borra el error anterior
+        errorLista = null;
+        try
+        {
+            // El servicio filtra por id y por usuario: no se puede borrar el gasto de otra persona
+            var resultado = await ServicioGastos.EliminarAsync(usuarioId!.Value, id);
+            // Si falló, muestra el motivo
+            if (!resultado.Exito) errorLista = resultado.Error;
+            // Cierra la confirmación y recarga la página
+            confirmarId = null;
+            await Cargar();
+            // Si la página quedó vacía y no es la primera, retrocede una
+            if (datos is { Items.Count: 0 } && pagina > 1)
+            {
+                pagina--;
+                await Cargar();
+            }
+        }
+        catch (Exception ex)
+        {
+            // Registra el detalle técnico solo en el servidor
+            Logger.LogError(ex, "Error al eliminar un gasto");
+            // Al usuario le muestra un mensaje genérico
+            errorLista = "No se pudo eliminar el gasto. Inténtalo de nuevo más tarde.";
+        }
+    }
+
+    // Devuelve el nombre de una categoría a partir de su id
+    private string NombreCategoria(Guid? id)
+    {
+        // Sin categoría asignada
+        if (id is null) return "Sin categoría";
+        // Busca la categoría en la lista cargada
+        var c = categorias.FirstOrDefault(x => x.Id == id);
+        // Si no se encuentra (por ejemplo, fue eliminada), también se muestra "Sin categoría"
+        return c is null ? "Sin categoría" : $"{c.Icono} {c.Nombre}";
+    }
+
+    // Modelo del formulario de alta con sus reglas de validación
+    private sealed class GastoModelo
+    {
+        // Importe entre 0,01 y el máximo que admite la base de datos
+        [Range(0.01, 999999999.99, ErrorMessage = "El importe debe ser mayor que 0.")]
+        public decimal Importe { get; set; }
+
+        // Fecha del gasto; por defecto, hoy
+        public DateOnly Fecha { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+
+        // Descripción opcional, máximo 200 caracteres
+        [StringLength(200, ErrorMessage = "La descripción admite hasta 200 caracteres.")]
+        public string? Descripcion { get; set; }
+
+        // Categoría opcional (null significa "sin categoría")
+        public Guid? CategoriaId { get; set; }
+    }
+
+    // Modelo del formulario de filtros
+    private sealed class FiltroModelo
+    {
+        // Fecha inicial del rango (opcional)
+        public DateOnly? Desde { get; set; }
+        // Fecha final del rango (opcional)
+        public DateOnly? Hasta { get; set; }
+        // Categoría a filtrar (opcional)
+        public Guid? CategoriaId { get; set; }
+    }
+}
